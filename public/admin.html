@@ -1578,6 +1578,7 @@ document.getElementById('backOrderCommonAttachment')?.addEventListener('change',
   const f=this.files && this.files[0];
   const info=document.getElementById('backOrderAttachmentInfo');
   if(info) info.textContent=f?('Selected: '+f.name+' ('+Math.round(f.size/1024)+' KB) — common attachment for all dealer emails.'):'No common attachment selected.';
+  renderEmailAlerts();
 });
 async function saveDealerEmail() {
   const dealerCode = document.getElementById('emailDealerCode').value.trim().toUpperCase();
@@ -1630,6 +1631,39 @@ function getBackOrderGroups() {
   });
   return groups;
 }
+function buildDealerEmailContent(group, dealer, subjectPrefix, message) {
+  const dealerName = group.dealerName || dealer?.dealerName || '';
+  const headers = UPLOADED_ORDER_STATUS_HEADERS.filter(h =>
+    group.rows.some(row => String(row[h] ?? '').trim() !== '')
+  );
+  const subject = subjectPrefix + ' - ' + group.dealerCode;
+  const bodyText = [
+    'Dear ' + (dealerName || 'Dealer') + ',',
+    '',
+    message,
+    '',
+    'Please find below the latest order status details:',
+    '',
+    ...group.rows.map((row, index) => [
+      'Line ' + (index + 1),
+      ...headers.map(h => h + ': ' + String(row[h] ?? '').trim()).filter(x => !x.endsWith(': '))
+    ].join('\n')),
+    '',
+    'Regards,',
+    'MG Parts Team'
+  ].join('\n');
+
+  const tableHtml = '<table style="border-collapse:collapse;width:100%;font-size:12px">' +
+    '<thead><tr>' + headers.map(h => '<th style="border:1px solid #cbd5e1;padding:7px;background:#f1f5f9;text-align:left">' + emailSafe(h) + '</th>').join('') + '</tr></thead>' +
+    '<tbody>' + group.rows.map(row => '<tr>' + headers.map(h => '<td style="border:1px solid #cbd5e1;padding:7px">' + emailSafe(row[h] ?? '') + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+  const bodyHtml = '<div style="font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#1f2937">' +
+    '<p>Dear ' + emailSafe(dealerName || 'Dealer') + ',</p>' +
+    '<p>' + emailSafe(message).replace(/\n/g, '<br>') + '</p>' +
+    '<p>Please find below the latest order status details:</p>' + tableHtml +
+    '<p>Regards,<br>MG Parts Team</p></div>';
+  return { subject, bodyText, bodyHtml, headers };
+}
+
 function renderEmailAlerts() {
   renderDealerEmailMaster();
   const box = document.getElementById('backOrderEmailPreview');
@@ -1637,48 +1671,97 @@ function renderEmailAlerts() {
   const groups = getBackOrderGroups();
   const codes = Object.keys(groups);
   const missing = codes.filter(code => !DEALER_EMAILS.some(d => String(d.dealerCode||'').toUpperCase() === code && d.email));
+  const subjectPrefix = document.getElementById('backOrderEmailSubject')?.value.trim() || 'Order Status';
+  const message = document.getElementById('backOrderEmailMessage')?.value.trim() || 'Please find below the latest back order status for your dealership.';
+  const attachment = document.getElementById('backOrderCommonAttachment')?.files?.[0];
   document.getElementById('backOrderDealerCount').textContent = codes.length;
   document.getElementById('backOrderRowCount').textContent = codes.reduce((n,code) => n + groups[code].rows.length, 0);
   document.getElementById('backOrderNoEmailCount').textContent = missing.length;
-  if (!codes.length) { box.innerHTML = '<div class="empty">Please upload an Order Status / Back Order Excel file to prepare dealer-wise emails.</div>'; return; }
-  box.innerHTML = '<div class="preview-table"><table><thead><tr><th>Dealer Code</th><th>Dealer Name</th><th>Back Order Lines</th><th>Email Status</th></tr></thead><tbody>' +
+
+  if (!codes.length) {
+    box.innerHTML = '<div class="empty">Please upload an Order Status / Back Order Excel file to prepare dealer-wise emails.</div>';
+    return;
+  }
+
+  const summary = '<div class="preview-table"><table><thead><tr><th>Dealer Code</th><th>Dealer Name</th><th>Back Order Lines</th><th>Email Status</th></tr></thead><tbody>' +
     codes.map(code => {
-      const g=groups[code], d=DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase()===code);
-      return '<tr><td>'+emailSafe(code)+'</td><td>'+emailSafe(g.dealerName||d?.dealerName||'')+'</td><td>'+g.rows.length+'</td><td>'+(d?.email?'<span style="color:#15803d">Email saved</span>':'<span style="color:#b91c1c">Email missing</span>')+'</td></tr>';
+      const group = groups[code];
+      const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
+      return '<tr><td>' + emailSafe(code) + '</td><td>' + emailSafe(group.dealerName || dealer?.dealerName || '') + '</td><td>' + group.rows.length + '</td><td>' +
+        (dealer?.email ? '<span style="color:#15803d">Email saved</span>' : '<span style="color:#b91c1c">Email missing</span>') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
+
+  const cards = codes.map(code => {
+    const group = groups[code];
+    const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
+    const email = buildDealerEmailContent(group, dealer, subjectPrefix, message);
+    const attachmentLine = attachment
+      ? '<div style="font-size:12px;margin:8px 0;color:#166534">📎 Common attachment: ' + emailSafe(attachment.name) + ' (' + Math.round(attachment.size/1024) + ' KB)</div>'
+      : '<div style="font-size:12px;margin:8px 0;color:#a16207">📎 No common attachment selected</div>';
+    return '<div class="card" style="margin-top:12px;border:1px solid #dbe3ee">' +
+      '<h4 style="margin:0 0 10px">✉️ Email Preview — ' + emailSafe(code) + '</h4>' +
+      '<div style="font-size:12px;line-height:1.8;background:#f8fafc;padding:10px;border-radius:8px">' +
+      '<b>To:</b> ' + emailSafe(dealer?.email || 'Email ID missing') + '<br>' +
+      '<b>CC:</b> ' + emailSafe(dealer?.ccEmail || '-') + '<br>' +
+      '<b>Subject:</b> ' + emailSafe(email.subject) + '</div>' +
+      attachmentLine +
+      '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-top:8px;overflow-x:auto">' +
+      '<div style="font-weight:700;margin-bottom:8px">Email Body (' + group.rows.length + ' lines)</div>' +
+      email.bodyHtml + '</div></div>';
+  }).join('');
+
+  box.innerHTML = summary + '<h3 style="margin:18px 0 8px">Individual Email Previews</h3>' + cards;
 }
+
 function downloadBackOrderEmailPack() {
   const groups = getBackOrderGroups();
   const codes = Object.keys(groups);
   if (!codes.length) { alert('No pending / back-order lines found.'); return; }
   const subjectPrefix = document.getElementById('backOrderEmailSubject').value.trim() || 'Order Status';
   const message = document.getElementById('backOrderEmailMessage').value.trim() || 'Please find below the latest back order status for your dealership.';
+  const attachment = document.getElementById('backOrderCommonAttachment')?.files?.[0];
+  const attachmentName = attachment ? attachment.name : 'Not selected';
   const emailRows = [], detailRows = [], missing = [];
+
   codes.forEach(code => {
-    const g = groups[code];
-    const d = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
-    if (!d?.email) { missing.push(code); return; }
+    const group = groups[code];
+    const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
+    if (!dealer?.email) { missing.push(code); return; }
+    const email = buildDealerEmailContent(group, dealer, subjectPrefix, message);
     emailRows.push({
-      'Dealer Code':code, 'Dealer Name':g.dealerName||d.dealerName||'', 'To':d.email, 'CC':d.ccEmail||'',
-      'Subject':subjectPrefix + ' - ' + code, 'Message':message, 'Back Order Lines':g.rows.length
+      'Dealer Code':code,
+      'Dealer Name':group.dealerName || dealer.dealerName || '',
+      'To':dealer.email,
+      'CC':dealer.ccEmail || '',
+      'Subject':email.subject,
+      'Email Body':email.bodyText,
+      'Common Attachment Filename':attachmentName,
+      'Back Order Lines':group.rows.length
     });
-    g.rows.forEach(o => {
-      const detail={'Dealer Code':code,'Dealer Name':g.dealerName||d.dealerName||''};
-      UPLOADED_ORDER_STATUS_HEADERS.forEach(h=>detail[h]=o[h]??'');
+    group.rows.forEach(row => {
+      const detail = {'Dealer Code':code,'Dealer Name':group.dealerName || dealer.dealerName || ''};
+      UPLOADED_ORDER_STATUS_HEADERS.forEach(h => detail[h] = row[h] ?? '');
       detailRows.push(detail);
     });
   });
+
   if (!emailRows.length) { alert('No matching dealer email IDs found. Please update Dealer Email Master first.'); return; }
   const wb = XLSX.utils.book_new();
   const ws1 = XLSX.utils.json_to_sheet(emailRows);
-  ws1['!cols'] = [{wch:14},{wch:28},{wch:32},{wch:32},{wch:32},{wch:65},{wch:16}];
+  ws1['!cols'] = [{wch:14},{wch:28},{wch:32},{wch:32},{wch:34},{wch:90},{wch:40},{wch:16}];
   XLSX.utils.book_append_sheet(wb, ws1, 'Dealer Email List');
   const ws2 = XLSX.utils.json_to_sheet(detailRows);
-  ws2['!cols'] = [{wch:14},{wch:28},{wch:20},{wch:18},{wch:34},{wch:12},{wch:14},{wch:12},{wch:20},{wch:16},{wch:24},{wch:20},{wch:20},{wch:14},{wch:20}];
+  ws2['!cols'] = [{wch:14},{wch:28}, ...UPLOADED_ORDER_STATUS_HEADERS.map(() => ({wch:22}))];
   XLSX.utils.book_append_sheet(wb, ws2, 'Back Order Details');
+  const attachmentRows = [{
+    'Common Attachment Filename':attachmentName,
+    'File Size (KB)':attachment ? Math.round(attachment.size/1024) : '',
+    'Note':'The selected file is shown as common attachment metadata. Attach the same file to each Outlook email when sending.'
+  }];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(attachmentRows), 'Attachment Info');
   XLSX.writeFile(wb, 'Dealer_Order_Status_Email_Pack_' + new Date().toISOString().slice(0,10) + '.xlsx');
   if (missing.length) alert('Email pack prepared. These dealer codes were skipped because email IDs are missing: ' + missing.join(', '));
-  else showToast('✅ Dealer-wise Back Order Email Pack downloaded.');
+  else showToast('✅ Dealer-wise email pack with complete email bodies downloaded.');
 }
 document.getElementById('emailMasterSearch')?.addEventListener('input', renderDealerEmailMaster);
 
