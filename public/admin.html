@@ -1951,7 +1951,7 @@ async function sendAllDealerEmails() {
     alert('Email IDs missing for: ' + missing.join(', ') + '. Please update Dealer Email Master first.');
     return;
   }
-  if (!confirm('Send individual emails to ' + codes.length + ' dealers through Outlook Desktop?')) return;
+  if (!confirm('Send individual emails to ' + codes.length + ' dealers? Each dealer will receive a separate email from the connected Outlook account.')) return;
   const subjectPrefix = document.getElementById('backOrderEmailSubject')?.value.trim() || 'Order Status';
   const greeting = document.getElementById('backOrderEmailGreeting')?.value.trim() || '';
   const message = document.getElementById('backOrderEmailMessage')?.value.trim() || '';
