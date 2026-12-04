@@ -1783,7 +1783,9 @@ function downloadBackOrderEmailPack() {
   const codes = Object.keys(groups);
   if (!codes.length) { alert('No pending / back-order lines found.'); return; }
   const subjectPrefix = document.getElementById('backOrderEmailSubject').value.trim() || 'Order Status';
+  const greeting = document.getElementById('backOrderEmailGreeting')?.value.trim() || '';
   const message = document.getElementById('backOrderEmailMessage').value.trim() || '';
+  const regards = document.getElementById('backOrderEmailRegards')?.value.trim() || '';
   const attachment = document.getElementById('backOrderCommonAttachment')?.files?.[0];
   const attachmentName = attachment ? attachment.name : 'Not selected';
   const emailRows = [], detailRows = [], missing = [];
@@ -1792,7 +1794,7 @@ function downloadBackOrderEmailPack() {
     const group = groups[code];
     const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
     if (!dealer?.email) { missing.push(code); return; }
-    const email = buildDealerEmailContent(group, dealer, subjectPrefix, message);
+    const email = buildDealerEmailContent(group, dealer, subjectPrefix, greeting, message, regards);
     emailRows.push({
       'Dealer Code':code,
       'Dealer Name':group.dealerName || dealer.dealerName || '',
