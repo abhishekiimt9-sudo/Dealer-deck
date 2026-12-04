@@ -450,8 +450,12 @@
         <div id="backOrderAttachmentInfo" style="font-size:12px;color:#555;margin-top:6px">No common attachment selected.</div>
         <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin:12px 0 6px">Email Subject</label>
         <input id="backOrderEmailSubject" value="Order Status" style="width:100%;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px" />
+        <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Dear / Greeting</label>
+        <textarea id="backOrderEmailGreeting" placeholder="Write your Dear / greeting here..." style="width:100%;min-height:65px;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px"></textarea>
         <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Comment</label>
         <textarea id="backOrderEmailMessage" placeholder="Enter your comment here..." style="width:100%;min-height:85px;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px"></textarea>
+        <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Regards / Signature</label>
+        <textarea id="backOrderEmailRegards" placeholder="Write your Regards / signature here..." style="width:100%;min-height:65px;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px"></textarea>
         <div class="stats">
           <div class="stat blue"><div class="val" id="backOrderDealerCount">0</div><div class="lbl">Dealers with Back Orders</div></div>
           <div class="stat warn"><div class="val" id="backOrderRowCount">0</div><div class="lbl">Back Order Lines</div></div>
@@ -1631,37 +1635,34 @@ function getBackOrderGroups() {
   });
   return groups;
 }
-function buildDealerEmailContent(group, dealer, subjectPrefix, message) {
-  const dealerName = group.dealerName || dealer?.dealerName || '';
+function buildDealerEmailContent(group, dealer, subjectPrefix, greeting, message, regards) {
   const headers = UPLOADED_ORDER_STATUS_HEADERS.filter(h =>
     group.rows.some(row => String(row[h] ?? '').trim() !== '')
   );
   const subject = subjectPrefix + ' - ' + group.dealerCode;
+  const bodyParts = [];
+  if (greeting) bodyParts.push(greeting);
+  if (message) bodyParts.push(message);
   const bodyText = [
-    'Dear ' + (dealerName || 'Dealer') + ',',
-    '',
-    message,
-    '',
+    ...bodyParts,
+    ...(bodyParts.length ? [''] : []),
     ...group.rows.map((row, index) => [
       'Line ' + (index + 1),
       ...headers.map(h => h + ': ' + String(row[h] ?? '').trim()).filter(x => !x.endsWith(': '))
-    ].join('\n')),
-    '',
-    'Regards,',
-    'MG Parts Team'
-  ].join('\n');
+    ].join('\\n')),
+    ...(regards ? ['', regards] : [])
+  ].join('\\n');
 
   const tableHtml = '<table style="border-collapse:collapse;width:100%;font-size:12px">' +
     '<thead><tr>' + headers.map(h => '<th style="border:1px solid #cbd5e1;padding:7px;background:#f1f5f9;text-align:left">' + emailSafe(h) + '</th>').join('') + '</tr></thead>' +
     '<tbody>' + group.rows.map(row => '<tr>' + headers.map(h => '<td style="border:1px solid #cbd5e1;padding:7px">' + emailSafe(row[h] ?? '') + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+  const greetingHtml = greeting ? '<p>' + emailSafe(greeting).replace(/\\n/g, '<br>') + '</p>' : '';
+  const messageHtml = message ? '<p>' + emailSafe(message).replace(/\\n/g, '<br>') + '</p>' : '';
+  const regardsHtml = regards ? '<p>' + emailSafe(regards).replace(/\\n/g, '<br>') + '</p>' : '';
   const bodyHtml = '<div style="font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#1f2937">' +
-    '<p>Dear ' + emailSafe(dealerName || 'Dealer') + ',</p>' +
-    '<p>' + emailSafe(message).replace(/\n/g, '<br>') + '</p>' +
-    '' + tableHtml +
-    '<p>Regards,<br>MG Parts Team</p></div>';
+    greetingHtml + messageHtml + tableHtml + regardsHtml + '</div>';
   return { subject, bodyText, bodyHtml, headers };
 }
-
 function mimeBase64(text) {
   return btoa(unescape(encodeURIComponent(String(text || '')))).replace(/.{1,76}/g, '$&\r\n');
 }
@@ -1675,8 +1676,10 @@ async function downloadDealerOutlookDraft(encodedCode) {
   const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
   if (!dealer?.email) { alert('Dealer email ID missing for ' + code + '.'); return; }
   const subjectPrefix = document.getElementById('backOrderEmailSubject')?.value.trim() || 'Order Status';
+  const greeting = document.getElementById('backOrderEmailGreeting')?.value.trim() || '';
   const message = document.getElementById('backOrderEmailMessage')?.value.trim() || '';
-  const email = buildDealerEmailContent(group, dealer, subjectPrefix, message);
+  const regards = document.getElementById('backOrderEmailRegards')?.value.trim() || '';
+  const email = buildDealerEmailContent(group, dealer, subjectPrefix, greeting, message, regards);
   const attachment = document.getElementById('backOrderCommonAttachment')?.files?.[0];
   const boundary = 'DealerDeck_' + Date.now() + '_' + Math.random().toString(16).slice(2);
   const lines = [
@@ -1730,7 +1733,9 @@ function renderEmailAlerts() {
   const codes = Object.keys(groups);
   const missing = codes.filter(code => !DEALER_EMAILS.some(d => String(d.dealerCode||'').toUpperCase() === code && d.email));
   const subjectPrefix = document.getElementById('backOrderEmailSubject')?.value.trim() || 'Order Status';
+  const greeting = document.getElementById('backOrderEmailGreeting')?.value.trim() || '';
   const message = document.getElementById('backOrderEmailMessage')?.value.trim() || '';
+  const regards = document.getElementById('backOrderEmailRegards')?.value.trim() || '';
   const attachment = document.getElementById('backOrderCommonAttachment')?.files?.[0];
   document.getElementById('backOrderDealerCount').textContent = codes.length;
   document.getElementById('backOrderRowCount').textContent = codes.reduce((n,code) => n + groups[code].rows.length, 0);
@@ -1753,7 +1758,7 @@ function renderEmailAlerts() {
   const cards = sampleCodes.map(code => {
     const group = groups[code];
     const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
-    const email = buildDealerEmailContent(group, dealer, subjectPrefix, message);
+    const email = buildDealerEmailContent(group, dealer, subjectPrefix, greeting, message, regards);
     const attachmentLine = attachment
       ? '<div style="font-size:12px;margin:8px 0;color:#166534">📎 Common attachment: ' + emailSafe(attachment.name) + ' (' + Math.round(attachment.size/1024) + ' KB)</div>'
       : '<div style="font-size:12px;margin:8px 0;color:#a16207">📎 No common attachment selected</div>';
@@ -1825,7 +1830,9 @@ function downloadBackOrderEmailPack() {
 }
 document.getElementById('emailMasterSearch')?.addEventListener('input', renderDealerEmailMaster);
 document.getElementById('backOrderEmailSubject')?.addEventListener('input', renderEmailAlerts);
+document.getElementById('backOrderEmailGreeting')?.addEventListener('input', renderEmailAlerts);
 document.getElementById('backOrderEmailMessage')?.addEventListener('input', renderEmailAlerts);
+document.getElementById('backOrderEmailRegards')?.addEventListener('input', renderEmailAlerts);
 
 function renderRecords() {
   const el = document.getElementById('recordsTable');
