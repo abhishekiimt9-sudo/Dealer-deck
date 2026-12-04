@@ -466,7 +466,7 @@
           <button class="btn" onclick="downloadBackOrderEmailPack()">📥 Prepare Outlook Email Pack</button>
           <button class="btn ghost" onclick="renderEmailAlerts()">↻ Refresh Preview</button>
         </div>
-        <p style="font-size:11.5px;color:#888;margin-top:12px">Note: This prepares one dealer-wise Excel email pack. Outlook sending requires the local VBA/Outlook sender; this browser page does not send email directly.</p>
+        <p style="font-size:11.5px;color:#888;margin-top:12px">Note: Start the Outlook Sender helper on the same Windows laptop before using Send All Emails. Emails are sent individually through your configured Outlook Desktop account.</p>
       </div>
     </div>
 
@@ -532,6 +532,8 @@ let STOCK_DATA = [];
 let DEALER_EMAILS = [];
 let UPLOADED_ORDER_STATUS_ROWS = [];
 let UPLOADED_ORDER_STATUS_HEADERS = [];
+let selectedEmailPreviewCode = '';
+let EMAIL_SEND_STATUS = {};
 let selectedDealer = null;
 let selectedTicketId = null;
 let allThreadsListener = null;
@@ -1751,10 +1753,11 @@ function renderEmailAlerts() {
       const group = groups[code];
       const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
       return '<tr><td>' + emailSafe(code) + '</td><td>' + emailSafe(group.dealerName || dealer?.dealerName || '') + '</td><td>' + group.rows.length + '</td><td>' +
-        (dealer?.email ? '<span style="color:#15803d">Email saved</span>' : '<span style="color:#b91c1c">Email missing</span>') + '</td></tr>';
+        (EMAIL_SEND_STATUS[code] ? '<span style="color:' + (EMAIL_SEND_STATUS[code].startsWith('Submitted') ? '#15803d' : '#b91c1c') + '">' + emailSafe(EMAIL_SEND_STATUS[code]) + '</span>' : (dealer?.email ? '<span style="color:#15803d">Email saved</span>' : '<span style="color:#b91c1c">Email missing</span>')) + '</td></tr>';
     }).join('') + '</tbody></table></div>';
 
-  const sampleCodes = codes.slice(0, 1);
+  if (!codes.includes(selectedEmailPreviewCode)) selectedEmailPreviewCode = codes[0];
+  const sampleCodes = [selectedEmailPreviewCode];
   const cards = sampleCodes.map(code => {
     const group = groups[code];
     const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
@@ -1775,7 +1778,69 @@ function renderEmailAlerts() {
       '<div style="margin-top:12px"><button class="btn" onclick="downloadDealerOutlookDraft(\'' + encodeURIComponent(code).replace(/'/g,'%27') + '\')">📥 Download Outlook Draft' + (attachment ? ' with Attachment' : '') + '</button></div></div>';
   }).join('');
 
-  box.innerHTML = summary + '<h3 style="margin:18px 0 8px">Sample Email Preview (First Dealer)</h3>' + cards;
+  const previewPicker = '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0"><label for="emailPreviewDealer" style="font-weight:700">Preview dealer:</label><select id="emailPreviewDealer" onchange="selectedEmailPreviewCode=this.value;renderEmailAlerts()" style="padding:9px;border:1px solid #cbd5e1;border-radius:8px">' + codes.map(code => '<option value="' + emailSafe(code) + '"' + (code === selectedEmailPreviewCode ? ' selected' : '') + '>' + emailSafe(code) + '</option>').join('') + '</select><button class="btn" onclick="sendAllDealerEmails()">📨 Send All Emails</button><span id="outlookSenderStatus" style="font-size:12px;color:#555">Outlook sender: checking…</span></div>';
+  box.innerHTML = summary + previewPicker + '<h3 style="margin:18px 0 8px">Complete Email Preview</h3>' + cards;
+}
+
+async function checkLocalOutlookSender() {
+  const status = document.getElementById('outlookSenderStatus');
+  if (!status) return;
+  try {
+    const response = await fetch('http://127.0.0.1:8765/health');
+    const data = await response.json();
+    status.textContent = data.ok ? 'Outlook connected' : (data.error || 'Outlook not connected');
+    status.style.color = data.ok ? '#15803d' : '#b91c1c';
+  } catch (e) {
+    status.textContent = 'Start Outlook Sender on this laptop';
+    status.style.color = '#b45309';
+  }
+}
+async function sendAllDealerEmails() {
+  const groups = getBackOrderGroups();
+  const codes = Object.keys(groups);
+  if (!codes.length) { alert('Please upload Order Status / Back Order data first.'); return; }
+  const missing = codes.filter(code => !DEALER_EMAILS.some(d => String(d.dealerCode||'').toUpperCase() === code && String(d.email||'').trim()));
+  if (missing.length) {
+    alert('Email IDs missing for: ' + missing.join(', ') + '. Please update Dealer Email Master first.');
+    return;
+  }
+  if (!confirm('Send individual emails to ' + codes.length + ' dealers through Outlook Desktop?')) return;
+  const subjectPrefix = document.getElementById('backOrderEmailSubject')?.value.trim() || 'Order Status';
+  const greeting = document.getElementById('backOrderEmailGreeting')?.value.trim() || '';
+  const message = document.getElementById('backOrderEmailMessage')?.value.trim() || '';
+  const regards = document.getElementById('backOrderEmailRegards')?.value.trim() || '';
+  const attachmentFile = document.getElementById('backOrderCommonAttachment')?.files?.[0];
+  let attachment = null;
+  if (attachmentFile) {
+    const bytes = new Uint8Array(await attachmentFile.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    attachment = { name: attachmentFile.name, base64: btoa(binary) };
+  }
+  const emails = codes.map(code => {
+    const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
+    const email = buildDealerEmailContent(groups[code], dealer, subjectPrefix, greeting, message, regards);
+    return { dealerCode: code, to: dealer.email, cc: dealer.ccEmail || '', subject: email.subject, bodyHtml: email.bodyHtml, attachment };
+  });
+  try {
+    const response = await fetch('http://127.0.0.1:8765/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails })
+    });
+    const data = await response.json();
+    if (!data.ok) {
+      if (data.cancelled) { showToast('Sending cancelled.'); return; }
+      throw new Error(data.error || 'Outlook sender error.');
+    }
+    (data.results || []).forEach(item => { EMAIL_SEND_STATUS[item.dealerCode] = item.status + (item.error ? ': ' + item.error : ''); });
+    renderEmailAlerts();
+    const sent = (data.results || []).filter(x => x.status === 'Submitted to Outlook').length;
+    const failed = (data.results || []).length - sent;
+    showToast('Outlook processing complete: ' + sent + ' submitted, ' + failed + ' failed.');
+  } catch (e) {
+    alert('Could not connect to Outlook Sender on this laptop. Start "Start Outlook Sender.bat" and try again.\n\n' + e.message);
+  }
 }
 
 function downloadBackOrderEmailPack() {
@@ -1830,6 +1895,7 @@ function downloadBackOrderEmailPack() {
   if (missing.length) alert('Email pack prepared. These dealer codes were skipped because email IDs are missing: ' + missing.join(', '));
   else showToast('✅ Dealer-wise email pack with complete email bodies downloaded.');
 }
+window.addEventListener('load', checkLocalOutlookSender);
 document.getElementById('emailMasterSearch')?.addEventListener('input', renderDealerEmailMaster);
 document.getElementById('backOrderEmailSubject')?.addEventListener('input', renderEmailAlerts);
 document.getElementById('backOrderEmailGreeting')?.addEventListener('input', renderEmailAlerts);
