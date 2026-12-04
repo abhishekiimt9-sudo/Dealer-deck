@@ -1665,7 +1665,7 @@ function buildDealerEmailContent(group, dealer, subjectPrefix, message) {
 }
 
 function mimeBase64(text) {
-  return btoa(unescape(encodeURIComponent(String(text || '')))).replace(/.{1,76}/g, 'function renderEmailAlerts() {\r\n');
+  return btoa(unescape(encodeURIComponent(String(text || '')))).replace(/.{1,76}/g, '$&\r\n');
 }
 function safeMimeHeader(value) {
   return String(value || '').replace(/[\r\n]/g, ' ').trim();
@@ -1700,7 +1700,7 @@ async function downloadDealerOutlookDraft(encodedCode) {
     for (let i = 0; i < bytes.length; i += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     }
-    const attachmentBase64 = btoa(binary).replace(/.{1,76}/g, 'function renderEmailAlerts() {\r\n');
+    const attachmentBase64 = btoa(binary).replace(/.{1,76}/g, '$&\r\n');
     const filename = attachment.name.replace(/["\\\r\n]/g, '_');
     lines.push(
       '--' + boundary,
