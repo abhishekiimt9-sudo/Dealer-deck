@@ -1657,7 +1657,7 @@ function buildDealerEmailContent(group, dealer, subjectPrefix, message) {
   const bodyHtml = '<div style="font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#1f2937">' +
     '<p>Dear ' + emailSafe(dealerName || 'Dealer') + ',</p>' +
     '<p>' + emailSafe(message).replace(/\n/g, '<br>') + '</p>' +
-    '<p>Please find below the latest order status details:</p>' + tableHtml +
+    '' + tableHtml +
     '<p>Regards,<br>MG Parts Team</p></div>';
   return { subject, bodyText, bodyHtml, headers };
 }
