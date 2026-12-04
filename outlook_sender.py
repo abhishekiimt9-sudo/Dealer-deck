@@ -14,7 +14,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print("[DealerDeck Outlook]", fmt % args)
 
-    def headers(self, status=200):
+    def send_cors_headers(self, status=200):
         origin = self.headers_origin
         self.send_response(status)
         if origin and origin.startswith("https://"):
@@ -31,11 +31,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Origin", "")
 
     def do_OPTIONS(self):
-        self.headers(204)
+        self.send_cors_headers(204)
 
     def respond(self, payload, status=200):
         raw = json.dumps(payload).encode("utf-8")
-        self.headers(status)
+        self.send_cors_headers(status)
         self.wfile.write(raw)
 
     def do_GET(self):
