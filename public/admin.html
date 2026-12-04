@@ -1642,8 +1642,6 @@ function buildDealerEmailContent(group, dealer, subjectPrefix, message) {
     '',
     message,
     '',
-    'Please find below the latest order status details:',
-    '',
     ...group.rows.map((row, index) => [
       'Line ' + (index + 1),
       ...headers.map(h => h + ': ' + String(row[h] ?? '').trim()).filter(x => !x.endsWith(': '))
