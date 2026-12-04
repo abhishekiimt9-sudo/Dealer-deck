@@ -424,7 +424,7 @@
         <p style="font-size:12.5px;color:#666;margin-bottom:12px">Use the Outlook account already signed in on this Windows laptop. No Client ID or Microsoft Entra setup is required.</p>
         <div class="btn-row">
           <button class="btn" onclick="connectOutlookDesktop()">🔗 Connect / Check Outlook</button>
-          <span id="outlookSenderStatus" style="font-size:12px;color:#b45309;align-self:center">Checking Outlook Desktop...</span>
+          <span id="outlookDesktopStatus" style="font-size:12px;color:#b45309;align-self:center">Checking Outlook Desktop...</span>
         </div>
         <small style="display:block;color:#777;margin-top:8px">Keep Outlook Desktop open. Start "Start Outlook Sender.bat" on this same laptop, then click Connect / Check Outlook. Dealer emails will be sent individually from the Outlook account configured in Outlook Desktop.</small>
       </div>
@@ -1793,39 +1793,39 @@ function renderEmailAlerts() {
 
 
 async function connectOutlookDesktop() {
-  const status = document.getElementById('outlookSenderStatus');
+  const status = document.getElementById('outlookDesktopStatus');
+  const previewStatus = document.getElementById('outlookSenderStatus');
   if (status) status.textContent = 'Checking Outlook Desktop...';
+  if (previewStatus) previewStatus.textContent = 'Checking Outlook Desktop...';
   try {
     const response = await fetch('http://127.0.0.1:8765/health');
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || 'Outlook Desktop is not available.');
-    if (status) {
-      status.textContent = 'Connected to Outlook Desktop';
-      status.style.color = '#15803d';
-    }
+    [status, previewStatus].filter(Boolean).forEach(el => { el.textContent = 'Connected to Outlook Desktop'; el.style.color = '#15803d'; });
     showToast('Outlook Desktop connected. You can send dealer emails.');
     return true;
   } catch (error) {
-    if (status) {
-      status.textContent = 'Sender not running — start Start Outlook Sender.bat';
-      status.style.color = '#b45309';
-    }
+    [status, previewStatus].filter(Boolean).forEach(el => { el.textContent = 'Sender not running — start Start Outlook Sender.bat'; el.style.color = '#b45309'; });
     alert('Could not connect to Outlook Desktop.\n\n1. Open Outlook Desktop and sign in.\n2. Run "Start Outlook Sender.bat" on this same Windows laptop.\n3. Keep its window open and click Connect / Check Outlook again.\n\n' + (error.message || error));
     return false;
   }
 }
 
 async function checkLocalOutlookSender() {
-  const status = document.getElementById('outlookSenderStatus');
-  if (!status) return;
+  const statuses = [document.getElementById('outlookDesktopStatus'), document.getElementById('outlookSenderStatus')].filter(Boolean);
+  if (!statuses.length) return;
   try {
     const response = await fetch('http://127.0.0.1:8765/health');
     const data = await response.json();
-    status.textContent = data.ok ? 'Outlook connected' : (data.error || 'Outlook not connected');
-    status.style.color = data.ok ? '#15803d' : '#b91c1c';
+    statuses.forEach(status => {
+      status.textContent = data.ok ? 'Connected to Outlook Desktop' : 'Outlook Desktop not connected';
+      status.style.color = data.ok ? '#15803d' : '#b45309';
+    });
   } catch (e) {
-    status.textContent = 'Start Outlook Sender on this laptop';
-    status.style.color = '#b45309';
+    statuses.forEach(status => {
+      status.textContent = 'Start Outlook Sender.bat on this laptop';
+      status.style.color = '#b45309';
+    });
   }
 }
 async function sendAllDealerEmails() {
