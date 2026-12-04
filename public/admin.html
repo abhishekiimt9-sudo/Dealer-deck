@@ -440,7 +440,7 @@
       </div>
       <div class="card">
         <h3>📦 Back Order Status Email</h3>
-        <p style="font-size:12.5px;color:#666;margin-bottom:14px">Back Order / Order Status Excel upload karein. Dealer Code ke basis par data split hoga aur har dealer ke liye separate email pack prepare hoga.</p>
+        <p style="font-size:12.5px;color:#666;margin-bottom:14px">Upload the Back Order / Order Status Excel file. Data will be grouped by dealer code to prepare separate emails for each dealer.</p>
         <label style="display:block;font-weight:700;margin:10px 0 6px">📤 Upload Order Status / Back Order Excel</label>
         <input id="backOrderDataFile" type="file" accept=".xlsx,.xls,.csv" />
         <button class="btn ghost" style="margin-top:8px" onclick="uploadBackOrderDataFile()">Upload Order Status Data</button>
@@ -449,7 +449,7 @@
         <input id="backOrderCommonAttachment" type="file" accept=".pdf,.xlsx,.xls,.doc,.docx,.jpg,.jpeg,.png,.csv,.txt" />
         <div id="backOrderAttachmentInfo" style="font-size:12px;color:#555;margin-top:6px">No common attachment selected.</div>
         <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin:12px 0 6px">Email Subject</label>
-        <input id="backOrderEmailSubject" value="Order Status" style="width:100%;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px" />
+        <input id="backOrderEmailSubject" placeholder="Enter email subject" style="width:100%;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px" />
         <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Message (optional)</label>
         <textarea id="backOrderEmailMessage" placeholder="Please find below the latest back order status for your dealership." style="width:100%;min-height:85px;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px"></textarea>
         <div class="stats">
@@ -1636,7 +1636,7 @@ function buildDealerEmailContent(group, dealer, subjectPrefix, message) {
   const headers = UPLOADED_ORDER_STATUS_HEADERS.filter(h =>
     group.rows.some(row => String(row[h] ?? '').trim() !== '')
   );
-  const subject = subjectPrefix + ' - ' + group.dealerCode;
+  const subject = subjectPrefix;
   const bodyText = [
     'Dear ' + (dealerName || 'Dealer') + ',',
     '',
@@ -1676,7 +1676,7 @@ async function downloadDealerOutlookDraft(encodedCode) {
   if (!group) { alert('Dealer order rows not found.'); return; }
   const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
   if (!dealer?.email) { alert('Dealer email ID missing for ' + code + '.'); return; }
-  const subjectPrefix = document.getElementById('backOrderEmailSubject')?.value.trim() || 'Order Status';
+  const subjectPrefix = document.getElementById('backOrderEmailSubject')?.value.trim() || '';
   const message = document.getElementById('backOrderEmailMessage')?.value.trim() || 'Please find below the latest back order status for your dealership.';
   const email = buildDealerEmailContent(group, dealer, subjectPrefix, message);
   const attachment = document.getElementById('backOrderCommonAttachment')?.files?.[0];
@@ -1751,7 +1751,8 @@ function renderEmailAlerts() {
         (dealer?.email ? '<span style="color:#15803d">Email saved</span>' : '<span style="color:#b91c1c">Email missing</span>') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
 
-  const cards = codes.map(code => {
+  const sampleCodes = codes.slice(0, 1);
+  const cards = sampleCodes.map(code => {
     const group = groups[code];
     const dealer = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
     const email = buildDealerEmailContent(group, dealer, subjectPrefix, message);
@@ -1771,14 +1772,14 @@ function renderEmailAlerts() {
       '<div style="margin-top:12px"><button class="btn" onclick="downloadDealerOutlookDraft(\'' + encodeURIComponent(code).replace(/'/g,'%27') + '\')">📥 Download Outlook Draft' + (attachment ? ' with Attachment' : '') + '</button></div></div>';
   }).join('');
 
-  box.innerHTML = summary + '<h3 style="margin:18px 0 8px">Individual Email Previews</h3>' + cards;
+  box.innerHTML = summary + '<h3 style="margin:18px 0 8px">Sample Email Preview (First Dealer)</h3>' + cards;
 }
 
 function downloadBackOrderEmailPack() {
   const groups = getBackOrderGroups();
   const codes = Object.keys(groups);
   if (!codes.length) { alert('No pending / back-order lines found.'); return; }
-  const subjectPrefix = document.getElementById('backOrderEmailSubject').value.trim() || 'Order Status';
+  const subjectPrefix = document.getElementById('backOrderEmailSubject').value.trim();
   const message = document.getElementById('backOrderEmailMessage').value.trim() || 'Please find below the latest back order status for your dealership.';
   const attachment = document.getElementById('backOrderCommonAttachment')?.files?.[0];
   const attachmentName = attachment ? attachment.name : 'Not selected';
