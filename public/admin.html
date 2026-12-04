@@ -445,7 +445,10 @@
         <input id="backOrderDataFile" type="file" accept=".xlsx,.xls,.csv" />
         <button class="btn ghost" style="margin-top:8px" onclick="uploadBackOrderDataFile()">Upload Order Status Data</button>
         <div id="backOrderUploadInfo" style="font-size:12px;color:#555;margin-top:8px">No separate file uploaded yet.</div>
-        <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Email Subject</label>
+        <label style="display:block;font-weight:700;margin:14px 0 6px">📎 Common Email Attachment (same file for every dealer)</label>
+        <input id="backOrderCommonAttachment" type="file" accept=".pdf,.xlsx,.xls,.doc,.docx,.jpg,.jpeg,.png,.csv,.txt" />
+        <div id="backOrderAttachmentInfo" style="font-size:12px;color:#555;margin-top:6px">No common attachment selected.</div>
+        <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin:12px 0 6px">Email Subject</label>
         <input id="backOrderEmailSubject" value="Order Status" style="width:100%;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px" />
         <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Message (optional)</label>
         <textarea id="backOrderEmailMessage" placeholder="Please find below the latest back order status for your dealership." style="width:100%;min-height:85px;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px"></textarea>
@@ -1553,16 +1556,29 @@ async function uploadBackOrderDataFile() {
     const raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
     if(!raw.length) { alert('Order status file is empty.'); return; }
     const headers=Object.keys(raw[0]);
-    const codeCol=findEmailColumn(headers,['dealer code','dealer code.','dealer']);
-    if(!codeCol) { alert('Dealer Code column is required in the uploaded order status file.'); return; }
+    // Prefer Ship To as the dealer code for the Back Order format shown by the user.
+    // Support alternate headings used in other dealer/order status workbooks.
+    const codeCol=findEmailColumn(headers,['ship to','ship to code','dealer code','dealer code.','dealer id','dealer number','sold to','customer code']);
+    const nameCol=findEmailColumn(headers,['dealer name','dealership name','dealer','customer name']);
+    if(!codeCol) { alert('Dealer identifier column not found. Supported headings include Ship To, Dealer Code and Sold To.'); return; }
     UPLOADED_ORDER_STATUS_HEADERS=headers;
-    UPLOADED_ORDER_STATUS_ROWS=raw.map(row=>({...row,__dealerCode:String(row[codeCol]||'').trim().toUpperCase()})).filter(row=>row.__dealerCode);
+    UPLOADED_ORDER_STATUS_ROWS=raw.map(row=>({...row,__dealerCode:String(row[codeCol]||'').trim().toUpperCase(),__dealerName:nameCol?String(row[nameCol]||'').trim():''})).filter(row=>row.__dealerCode);
+    const attachmentInput=document.getElementById('backOrderCommonAttachment');
+    const attachment=attachmentInput?.files?.[0];
+    const attachmentInfo=document.getElementById('backOrderAttachmentInfo');
+    if(attachmentInfo) attachmentInfo.textContent=attachment?('Selected: '+attachment.name+' ('+Math.round(attachment.size/1024)+' KB) — common attachment for all dealer emails.'):'No common attachment selected.';
     if(!UPLOADED_ORDER_STATUS_ROWS.length) { alert('No rows with Dealer Code found.'); return; }
-    document.getElementById('backOrderUploadInfo').textContent=file.name+' — '+UPLOADED_ORDER_STATUS_ROWS.length+' rows loaded.';
+    document.getElementById('backOrderUploadInfo').textContent=file.name+' — '+UPLOADED_ORDER_STATUS_ROWS.length+' rows loaded. Dealer identifier detected: '+codeCol+'.'+
+      (attachmentInput?.files?.[0]?' Common attachment selected: '+attachmentInput.files[0].name:'');
     renderEmailAlerts();
     showToast('✅ Order status data uploaded for email preparation.');
   } catch(e) { alert('Order status Excel upload failed: '+e.message); }
 }
+document.getElementById('backOrderCommonAttachment')?.addEventListener('change', function() {
+  const f=this.files && this.files[0];
+  const info=document.getElementById('backOrderAttachmentInfo');
+  if(info) info.textContent=f?('Selected: '+f.name+' ('+Math.round(f.size/1024)+' KB) — common attachment for all dealer emails.'):'No common attachment selected.';
+});
 async function saveDealerEmail() {
   const dealerCode = document.getElementById('emailDealerCode').value.trim().toUpperCase();
   const dealerName = document.getElementById('emailDealerName').value.trim();
@@ -1606,8 +1622,7 @@ function getBackOrderGroups() {
     const code=String(row.__dealerCode||'').trim().toUpperCase();
     if(!code) return;
     if(!groups[code]) {
-      const nameCol=findEmailColumn(UPLOADED_ORDER_STATUS_HEADERS,['dealer name','dealership name']);
-      groups[code]={dealerCode:code,dealerName:nameCol?String(row[nameCol]||''):'',rows:[]};
+      groups[code]={dealerCode:code,dealerName:String(row.__dealerName||''),rows:[]};
     }
     const clean={};
     UPLOADED_ORDER_STATUS_HEADERS.forEach(h=>clean[h]=row[h]??'');
