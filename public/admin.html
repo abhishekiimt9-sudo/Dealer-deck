@@ -310,7 +310,7 @@
         <div class="upload-zone" id="uploadZone">
           <div class="icon">📤</div>
           <p><strong>Click to upload</strong> Orders file</p>
-          <small>Required: <strong>Dealer Code</strong> and <strong>Dealer Name</strong> only</small>
+          <small>Required: <strong>Dealer Code, Dealer Name, PO / Order Number, Part Number & Part Name</strong></small>
           <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" />
         </div>
         <div style="margin-top:14px;padding-top:14px;border-top:1px dashed #e5e7ef">
@@ -544,6 +544,11 @@ async function clearActiveDealer() {
 function detectColumnMapping(headerName) {
   if (!headerName) return null;
   const h = String(headerName).trim().toLowerCase().replace(/[_\-\.#\/\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  const compact = h.replace(/[^a-z0-9]/g, '');
+  // Common ERP / dealer Excel aliases
+  if (/^(po|pono|ponumber|purchaseorder|purchaseorderno|purchaseordernumber|customerpo|dealerpo|salesorderno|salesordernumber|orderref|orderno|ordernumber|orderid|reference|referenceno|refno)$/.test(compact)) return 'orderNumber';
+  if (/^(partno|partnumber|partcode|material|materialno|materialnumber|materialcode|itemno|itemnumber|itemcode|sku|productcode)$/.test(compact)) return 'partNumber';
+  if (/^(partname|partdescription|materialdescription|itemdescription|itemname|productname|productdescription|shorttext|description)$/.test(compact)) return 'partDescription';
   if ((h.includes('lr') || h.includes('docket') || h.includes('consignment') || h.includes('dkt')) &&
       (h.includes('date') || h === 'lr dt')) return 'lrDate';
   if ((h.includes('lr') || h.includes('transport') || h.includes('shipment')) &&
@@ -580,10 +585,13 @@ function detectColumnMapping(headerName) {
   if (h.includes('ticket') && h.includes('status')) return 'ticketStatus';
   return null;
 }
+let ORDER_UPLOAD_RAW = [];
+let ORDER_COLUMN_OVERRIDES = {};
 function smartMapRow(rawRow) {
   const obj = {}; const detected = {};
   Object.keys(rawRow).forEach(colName => {
-    const mapped = detectColumnMapping(colName);
+    const remembered = ORDER_COLUMN_OVERRIDES[colName];
+    const mapped = remembered !== undefined ? (remembered || null) : detectColumnMapping(colName);
     if (mapped) {
       let val = rawRow[colName];
       if (typeof val === 'string') val = val.trim();
@@ -935,6 +943,8 @@ function handleFile(file) {
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const raw = XLSX.utils.sheet_to_json(sheet, { defval: '' });
       if (!raw.length) { alert('File is empty.'); return; }
+      ORDER_UPLOAD_RAW = raw;
+      try { ORDER_COLUMN_OVERRIDES = JSON.parse(localStorage.getItem('mg_order_column_mapping') || '{}'); } catch (_) { ORDER_COLUMN_OVERRIDES = {}; }
       renderPreview(validateRows(raw), file.name);
     } catch (err) { alert('Failed: ' + err.message); }
   };
@@ -947,6 +957,9 @@ function validateRows(raw) {
     const { obj, detected } = smartMapRow(r);
     Object.assign(detectedMap, detected);
     if (!obj.dealerCode || !obj.dealerName) { errors.push({ row: rowNum, reason: 'Missing Dealer Code or Dealer Name' }); return; }
+    if (!obj.orderNumber) { errors.push({ row: rowNum, reason: 'Missing PO / Order Number' }); return; }
+    if (!obj.partNumber) { errors.push({ row: rowNum, reason: 'Missing Part Number' }); return; }
+    if (!obj.partDescription) { errors.push({ row: rowNum, reason: 'Missing Part Name / Description' }); return; }
     if (obj.orderNumber) {
       const key = obj.orderNumber + '|' + (obj.partNumber || '');
       if (seen.has(key)) { errors.push({ row: rowNum, reason: 'Duplicate order+part' }); return; }
@@ -968,12 +981,42 @@ function renderPreview(result, fileName) {
   document.getElementById('statValid').textContent = rows.length;
   document.getElementById('statRejected').textContent = errors.length;
   const colEl = document.getElementById('detectedColumns');
-  if (Object.keys(detectedMap).length) {
-    const pairs = Object.entries(detectedMap).map(([orig, mapped]) => `<span style="display:inline-block;background:#fff;padding:2px 8px;border-radius:12px;margin:2px;border:1px solid #a7f3d0"><strong>${orig}</strong> → ${mapped}</span>`).join('');
-    colEl.innerHTML = `<div style="margin-bottom:6px"><strong>✅ Auto-detected:</strong></div>${pairs}`;
-    colEl.style.display = 'block';
-  } else colEl.style.display = 'none';
-  const cols = ['dealerCode','dealerName','orderNumber','partNumber','orderStatus','invoiceNumber','docketLR','lrDate','lrMode','eta'];
+  const headers = Object.keys(ORDER_UPLOAD_RAW[0] || {});
+  const fields = [
+    ['','Ignore column'],['dealerCode','Dealer Code'],['dealerName','Dealer Name'],
+    ['orderNumber','PO / Order Number'],['partNumber','Part Number'],['partDescription','Part Name / Description'],
+    ['orderType','Order Type'],['orderDate','Order Date'],['orderedQty','Ordered Qty'],
+    ['dispatchedQty','Dispatched Qty'],['pendingQty','Pending Qty'],['orderStatus','Order Status'],
+    ['invoiceNumber','Invoice Number'],['docketLR','LR / Docket'],['lrDate','LR Date'],
+    ['lrMode','LR Mode'],['transporter','Transporter'],['dispatchDate','Dispatch Date'],['eta','ETA'],
+    ['stockAvailability','Stock Availability'],['holdReason','Hold Reason'],['lastUpdated','Last Updated']
+  ];
+  const detectedCount = Object.keys(detectedMap).length;
+  const mappingRows = headers.map(header => {
+    const mapped = ORDER_COLUMN_OVERRIDES[header] !== undefined ? ORDER_COLUMN_OVERRIDES[header] : detectColumnMapping(header);
+    const confidence = mapped ? (ORDER_COLUMN_OVERRIDES[header] !== undefined ? 'Manual / saved' : 'Detected') : 'Needs review';
+    return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;padding:6px;background:#fff;border:1px solid #e5e7eb;border-radius:6px">
+      <strong style="min-width:130px">${header}</strong><span style="font-size:10px;color:#777">${confidence}</span>
+      <select data-source-header="${encodeURIComponent(header)}" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;flex:1;min-width:150px">
+        ${fields.map(([value,label]) => `<option value="${value}" ${mapped === value ? 'selected' : ''}>${label}</option>`).join('')}
+      </select></div>`;
+  }).join('');
+  colEl.innerHTML = `<div style="margin-bottom:8px"><strong>🧠 Smart Excel Column Mapper</strong><br><span style="color:#555">Detected ${detectedCount} column(s). Please verify mappings before upload.</span></div>${mappingRows}
+    <button class="btn ghost" type="button" id="applyOrderMapping" style="margin-top:8px">Apply Mapping & Refresh Preview</button>`;
+  colEl.style.display = 'block';
+  document.getElementById('applyOrderMapping').onclick = () => {
+    headers.forEach(header => {
+      const select = colEl.querySelector(`select[data-source-header="${encodeURIComponent(header)}"]`);
+      if (select) ORDER_COLUMN_OVERRIDES[header] = select.value;
+    });
+    try { localStorage.setItem('mg_order_column_mapping', JSON.stringify(ORDER_COLUMN_OVERRIDES)); } catch (_) {}
+    renderPreview(validateRows(ORDER_UPLOAD_RAW), fileName);
+  };
+  const requiredReady = headers.some(h => (ORDER_COLUMN_OVERRIDES[h] !== undefined ? ORDER_COLUMN_OVERRIDES[h] : detectColumnMapping(h)) === 'orderNumber') &&
+    headers.some(h => (ORDER_COLUMN_OVERRIDES[h] !== undefined ? ORDER_COLUMN_OVERRIDES[h] : detectColumnMapping(h)) === 'partNumber') &&
+    headers.some(h => (ORDER_COLUMN_OVERRIDES[h] !== undefined ? ORDER_COLUMN_OVERRIDES[h] : detectColumnMapping(h)) === 'partDescription');
+  document.getElementById('publishBtn').disabled = !requiredReady || !rows.length;
+  const cols = ['dealerCode','dealerName','orderNumber','partNumber','partDescription','orderStatus','invoiceNumber','docketLR','lrDate','lrMode','eta'];
   let html = '<table><thead><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody>';
   rows.forEach(o => { html += '<tr>' + cols.map(c => `<td>${o[c] ?? ''}</td>`).join('') + '</tr>'; });
   errors.forEach(e => { html += `<tr class="bad"><td colspan="${cols.length}">Row ${e.row}: ${e.reason}</td></tr>`; });
@@ -983,6 +1026,7 @@ function renderPreview(result, fileName) {
 }
 async function publishData(rows, errors, fileName) {
   if (!rows.length) { alert('No valid rows.'); return; }
+  if (!confirm(`This will replace the existing Orders data with ${rows.length} validated rows. Continue?`)) return;
   const btn = document.getElementById('publishBtn'); btn.disabled = true; btn.textContent = 'Publishing...';
   try {
     const existing = await db.collection('orders').get();
