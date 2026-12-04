@@ -1764,6 +1764,8 @@ function downloadBackOrderEmailPack() {
   else showToast('✅ Dealer-wise email pack with complete email bodies downloaded.');
 }
 document.getElementById('emailMasterSearch')?.addEventListener('input', renderDealerEmailMaster);
+document.getElementById('backOrderEmailSubject')?.addEventListener('input', renderEmailAlerts);
+document.getElementById('backOrderEmailMessage')?.addEventListener('input', renderEmailAlerts);
 
 function renderRecords() {
   const el = document.getElementById('recordsTable');
