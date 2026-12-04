@@ -755,40 +755,38 @@ function orderCard(o) {
   const statusClass = getStatusColor(o.orderStatus);
   const group = getStatusGroup(o.orderStatus);
   const rows = [];
+  const pendingValue = Number(o.pendingQty);
+  const orderedValue = Number(o.orderedQty) || 0;
+  const dispatchedValue = Number(o.dispatchedQty) || 0;
+  const hasPendingMaterial = Number.isFinite(pendingValue)
+    ? pendingValue > 0
+    : (orderedValue - dispatchedValue) > 0;
+
   rows.push([oc.orderType, o.orderType || '-']);
   if (o.partNumber) rows.push([oc.partNumber, o.partNumber]);
   if (o.partDescription) rows.push([oc.partDesc, o.partDescription]);
   rows.push([oc.orderedQty, o.orderedQty || 0]);
 
   if (group === 'backorder' || group === 'hold' || group === 'cancel') {
-    rows.push([oc.eta, o.eta ? formatDate(o.eta) : oc.notAvailable, !o.eta]);
     if (o.holdReason) rows.push([oc.holdReason, o.holdReason, true]);
-  } else if (group === 'pending') {
+  } else if (group === 'pending' || group === 'partial') {
     rows.push([oc.dispatchedQty, o.dispatchedQty || 0]);
     rows.push([oc.pendingQty, o.pendingQty || 0]);
-    if (o.stockAvailability) rows.push([oc.stock, o.stockAvailability]);
-    rows.push([oc.eta, o.eta ? formatDate(o.eta) : oc.notAvailable, !o.eta]);
-  } else if (group === 'partial') {
-    rows.push([oc.dispatchedQty, o.dispatchedQty || 0]);
-    rows.push([oc.pendingQty, o.pendingQty || 0]);
-    if (o.dispatchDate) rows.push([oc.dispatchDate, formatDate(o.dispatchDate)]);
-    if (o.invoiceNumber) rows.push([oc.invoiceNumber, o.invoiceNumber]);
-    if (o.docketLR) rows.push([oc.docket, o.docketLR]);
-    if (o.lrDate) rows.push([oc.lrDate, formatDate(o.lrDate)]);
-    if (o.lrMode) rows.push([oc.lrMode, o.lrMode]);
-    if (o.transporter) rows.push([oc.transporter, o.transporter]);
-    rows.push([oc.eta, o.eta ? formatDate(o.eta) : oc.notAvailable, !o.eta]);
+    if (group === 'pending' && o.stockAvailability) rows.push([oc.stock, o.stockAvailability]);
   } else {
-    const dq = Number(o.dispatchedQty) || 0;
-    const oq = Number(o.orderedQty) || 0;
-    rows.push([oc.dispatchedQty, dq > 0 ? dq : oq]);
-    if (o.dispatchDate) rows.push([oc.dispatchDate, formatDate(o.dispatchDate)]);
-    if (o.invoiceNumber) rows.push([oc.invoiceNumber, o.invoiceNumber]);
-    if (o.docketLR) rows.push([oc.docket, o.docketLR]);
-    if (o.lrDate) rows.push([oc.lrDate, formatDate(o.lrDate)]);
-    if (o.lrMode) rows.push([oc.lrMode, o.lrMode]);
-    if (o.transporter) rows.push([oc.transporter, o.transporter]);
+    rows.push([oc.dispatchedQty, dispatchedValue > 0 ? dispatchedValue : orderedValue]);
   }
+
+  // Keep shipment details visible on the dealer card whenever the upload contains them.
+  if (o.dispatchDate) rows.push([oc.dispatchDate, formatDate(o.dispatchDate)]);
+  if (o.invoiceNumber) rows.push([oc.invoiceNumber, o.invoiceNumber]);
+  if (o.docketLR) rows.push([oc.docket, o.docketLR]);
+  if (o.lrDate) rows.push([oc.lrDate, formatDate(o.lrDate)]);
+  if (o.lrMode) rows.push([oc.lrMode, o.lrMode]);
+  if (o.transporter) rows.push([oc.transporter, o.transporter]);
+
+  // ETA is relevant only while some quantity is still pending.
+  if (hasPendingMaterial) rows.push([oc.eta, o.eta ? formatDate(o.eta) : oc.notAvailable, !o.eta]);
 
   const tableRows = rows.map(([label, val, hl]) =>
     `<tr${hl ? ' class="highlight"' : ''}><td>${label}</td><td>${val}</td></tr>`).join('');
@@ -809,7 +807,6 @@ function orderCard(o) {
       <button class="fb-btn" data-fb="down">&#128078;</button>
     </div>`;
 }
-
 function attachFeedbackHandlers() {
   document.querySelectorAll('.feedback-row').forEach(row => {
     if (row.dataset.bound) return;
