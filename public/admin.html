@@ -1507,7 +1507,7 @@ function emailSafe(v) {
 }
 
 function normalizeEmailHeader(h) {
-  return String(h||'').toLowerCase().replace(/[_\\-./#]/g,' ').replace(/\\s+/g,' ').trim();
+  return String(h||'').toLowerCase().replace(/[_./#-]/g,' ').replace(/\s+/g,' ').trim();
 }
 function findEmailColumn(headers, aliases) {
   const norm = headers.map(h => [h, normalizeEmailHeader(h)]);
@@ -1533,14 +1533,14 @@ async function uploadDealerEmailFile() {
       const dealerCode=String(row[codeCol]||'').trim().toUpperCase();
       const email=String(row[emailCol]||'').trim();
       const ccEmail=ccCol?String(row[ccCol]||'').trim():'';
-      if (!dealerCode || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { invalid++; continue; }
+      if (!dealerCode || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { invalid++; continue; }
       await db.collection('dealer_email_master').doc(dealerCode).set({
         dealerCode, dealerName:nameCol?String(row[nameCol]||'').trim():'',
         email, ccEmail, updatedAt:firebase.firestore.FieldValue.serverTimestamp()
       },{merge:true});
       saved++;
     }
-    alert('Dealer Email Master updated.\\nSaved / updated: '+saved+'\\nSkipped invalid rows: '+invalid);
+    alert('Dealer Email Master updated.\nSaved / updated: '+saved+'\nSkipped invalid rows: '+invalid);
     document.getElementById('dealerEmailFile').value='';
   } catch(e) { alert('Email Excel upload failed: '+e.message); }
 }
