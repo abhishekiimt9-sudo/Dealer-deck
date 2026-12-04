@@ -1636,7 +1636,7 @@ function buildDealerEmailContent(group, dealer, subjectPrefix, message) {
   const headers = UPLOADED_ORDER_STATUS_HEADERS.filter(h =>
     group.rows.some(row => String(row[h] ?? '').trim() !== '')
   );
-  const subject = subjectPrefix;
+  const subject = subjectPrefix + ' - ' + group.dealerCode;
   const bodyText = [
     'Dear ' + (dealerName || 'Dealer') + ',',
     '',
