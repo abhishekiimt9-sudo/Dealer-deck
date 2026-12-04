@@ -257,6 +257,7 @@
     <div class="nav-tab" data-tab="broadcast">📢 Broadcast</div>
     <div class="nav-tab" data-tab="analytics">📊 Analytics</div>
     <div class="nav-tab" data-tab="records">📦 Orders</div>
+    <div class="nav-tab" data-tab="emailalerts">✉️ Email Alerts</div>
   </div>
 
   <div class="content">
@@ -417,6 +418,41 @@
       <div id="analyticsBody"></div>
     </div>
 
+    <div class="tab-panel" id="panel-emailalerts">
+      <div class="card">
+        <h3>✉️ Dealer Email Master</h3>
+        <p style="font-size:12.5px;color:#666;margin-bottom:14px">Dealer Code ke against email ID ek baar save karein. Future back-order alerts mein ye details automatically use hongi.</p>
+        <div class="dealer-filter">
+          <input id="emailDealerCode" placeholder="Dealer Code" style="min-width:130px" />
+          <input id="emailDealerName" placeholder="Dealer Name" style="min-width:180px;flex:1" />
+          <input id="emailDealerTo" type="email" placeholder="Dealer Email ID" style="min-width:220px;flex:1" />
+          <input id="emailDealerCC" placeholder="CC Email (optional)" style="min-width:180px;flex:1" />
+          <button class="btn" onclick="saveDealerEmail()">💾 Save / Update</button>
+        </div>
+        <input id="emailMasterSearch" placeholder="Search dealer code / name / email..." style="width:100%;max-width:420px;border:1.5px solid #d7dbe6;border-radius:8px;padding:9px 12px;margin:4px 0 12px" />
+        <div class="preview-table" id="dealerEmailMasterTable"><div class="empty">Loading dealer email records...</div></div>
+      </div>
+      <div class="card">
+        <h3>📦 Back Order Status Email</h3>
+        <p style="font-size:12.5px;color:#666;margin-bottom:14px">Current Orders data se dealer-wise pending / back-order details prepare honge. Har dealer ke liye alag email pack banega.</p>
+        <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Email Subject</label>
+        <input id="backOrderEmailSubject" value="Back Order Status Update" style="width:100%;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px" />
+        <label style="display:block;font-size:11.5px;font-weight:600;color:#555;margin-bottom:6px">Message (optional)</label>
+        <textarea id="backOrderEmailMessage" placeholder="Please find below the latest back order status for your dealership." style="width:100%;min-height:85px;border:1.5px solid #d7dbe6;border-radius:8px;padding:10px 12px;margin-bottom:12px"></textarea>
+        <div class="stats">
+          <div class="stat blue"><div class="val" id="backOrderDealerCount">0</div><div class="lbl">Dealers with Back Orders</div></div>
+          <div class="stat warn"><div class="val" id="backOrderRowCount">0</div><div class="lbl">Back Order Lines</div></div>
+          <div class="stat err"><div class="val" id="backOrderNoEmailCount">0</div><div class="lbl">Dealers Missing Email</div></div>
+        </div>
+        <div id="backOrderEmailPreview" style="margin-top:14px"></div>
+        <div class="btn-row">
+          <button class="btn" onclick="downloadBackOrderEmailPack()">📥 Prepare Outlook Email Pack</button>
+          <button class="btn ghost" onclick="renderEmailAlerts()">↻ Refresh Preview</button>
+        </div>
+        <p style="font-size:11.5px;color:#888;margin-top:12px">Note: This prepares one dealer-wise Excel email pack. Outlook sending requires the local VBA/Outlook sender; this browser page does not send email directly.</p>
+      </div>
+    </div>
+
     <div class="tab-panel" id="panel-records">
       <div class="card">
         <h3>📦 Orders Management</h3>
@@ -476,6 +512,7 @@ let FEEDBACK = [];
 let THREADS = {};
 let BROADCASTS = [];
 let STOCK_DATA = [];
+let DEALER_EMAILS = [];
 let selectedDealer = null;
 let selectedTicketId = null;
 let allThreadsListener = null;
@@ -642,6 +679,7 @@ function setupListeners() {
   db.collection('orders').onSnapshot(snap => {
     ORDERS = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
     renderAll();
+    renderEmailAlerts();
   });
   db.collection('tickets').onSnapshot(snap => {
     TICKETS = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
@@ -657,6 +695,10 @@ function setupListeners() {
   db.collection('broadcasts').orderBy('createdAt', 'desc').onSnapshot(snap => {
     BROADCASTS = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
     renderBroadcasts();
+  });
+  db.collection('dealer_email_master').onSnapshot(snap => {
+    DEALER_EMAILS = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
+    renderEmailAlerts();
   });
   db.collection('stock').onSnapshot(snap => {
     STOCK_DATA = snap.docs.map(d => d.data());
@@ -691,6 +733,7 @@ document.querySelectorAll('.nav-tab').forEach(tab => {
     if (tab.dataset.tab === 'tickets') renderTickets();
     if (tab.dataset.tab === 'broadcast') renderBroadcasts();
     if (tab.dataset.tab === 'stock') renderStockData();
+    if (tab.dataset.tab === 'emailalerts') renderEmailAlerts();
   };
 });
 
@@ -1444,6 +1487,116 @@ function renderAnalytics() {
       <div class="stats"><div class="stat warn"><div class="val">${openTickets}</div><div class="lbl">Open</div></div>
       <div class="stat ok"><div class="val">${closedTickets}</div><div class="lbl">Closed</div></div></div></div>`;
 }
+
+
+/* DEALER EMAIL MASTER + BACK ORDER EMAIL PACK */
+function emailSafe(v) {
+  return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+async function saveDealerEmail() {
+  const dealerCode = document.getElementById('emailDealerCode').value.trim().toUpperCase();
+  const dealerName = document.getElementById('emailDealerName').value.trim();
+  const email = document.getElementById('emailDealerTo').value.trim();
+  const ccEmail = document.getElementById('emailDealerCC').value.trim();
+  if (!dealerCode || !email) { alert('Dealer Code and Dealer Email ID are required.'); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { alert('Please enter a valid dealer email ID.'); return; }
+  if (ccEmail && !ccEmail.split(/[;,]/).every(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.trim()))) {
+    alert('Please check the CC email ID.'); return;
+  }
+  try {
+    await db.collection('dealer_email_master').doc(dealerCode).set({
+      dealerCode, dealerName, email, ccEmail, updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    ['emailDealerCode','emailDealerName','emailDealerTo','emailDealerCC'].forEach(id => document.getElementById(id).value = '');
+    showToast('✅ Dealer email saved.');
+  } catch (e) { alert('Unable to save dealer email: ' + e.message); }
+}
+function renderDealerEmailMaster() {
+  const el = document.getElementById('dealerEmailMasterTable');
+  if (!el) return;
+  const q = (document.getElementById('emailMasterSearch')?.value || '').toLowerCase().trim();
+  const rows = DEALER_EMAILS.filter(d => !q || [d.dealerCode,d.dealerName,d.email,d.ccEmail].some(v => String(v||'').toLowerCase().includes(q)));
+  if (!rows.length) { el.innerHTML = '<div class="empty">No dealer email records found.</div>'; return; }
+  el.innerHTML = '<table><thead><tr><th>Dealer Code</th><th>Dealer Name</th><th>Email</th><th>CC Email</th><th>Action</th></tr></thead><tbody>' +
+    rows.map(d => '<tr><td>'+emailSafe(d.dealerCode)+'</td><td>'+emailSafe(d.dealerName)+'</td><td>'+emailSafe(d.email)+'</td><td>'+emailSafe(d.ccEmail)+'</td><td><button class="btn ghost" style="padding:5px 9px" onclick="editDealerEmail(\''+encodeURIComponent(d.dealerCode)+'\')">Edit</button></td></tr>').join('') +
+    '</tbody></table>';
+}
+function editDealerEmail(code) {
+  const d = DEALER_EMAILS.find(x => x.dealerCode === decodeURIComponent(code));
+  if (!d) return;
+  document.getElementById('emailDealerCode').value = d.dealerCode || '';
+  document.getElementById('emailDealerName').value = d.dealerName || '';
+  document.getElementById('emailDealerTo').value = d.email || '';
+  document.getElementById('emailDealerCC').value = d.ccEmail || '';
+  document.getElementById('emailDealerCode').scrollIntoView({behavior:'smooth',block:'center'});
+}
+function getBackOrderGroups() {
+  const groups = {};
+  ORDERS.forEach(o => {
+    const pending = Number(o.pendingQty || 0);
+    const status = String(o.orderStatus || '').toLowerCase();
+    const isBackOrder = pending > 0 || /back.?order|pending|on.?hold|hold/.test(status);
+    if (!isBackOrder || !o.dealerCode) return;
+    const code = String(o.dealerCode).trim().toUpperCase();
+    if (!groups[code]) groups[code] = { dealerCode:code, dealerName:o.dealerName||'', rows:[] };
+    groups[code].rows.push(o);
+  });
+  return groups;
+}
+function renderEmailAlerts() {
+  renderDealerEmailMaster();
+  const box = document.getElementById('backOrderEmailPreview');
+  if (!box) return;
+  const groups = getBackOrderGroups();
+  const codes = Object.keys(groups);
+  const missing = codes.filter(code => !DEALER_EMAILS.some(d => String(d.dealerCode||'').toUpperCase() === code && d.email));
+  document.getElementById('backOrderDealerCount').textContent = codes.length;
+  document.getElementById('backOrderRowCount').textContent = codes.reduce((n,code) => n + groups[code].rows.length, 0);
+  document.getElementById('backOrderNoEmailCount').textContent = missing.length;
+  if (!codes.length) { box.innerHTML = '<div class="empty">No pending / back-order lines found in current Orders data.</div>'; return; }
+  box.innerHTML = '<div class="preview-table"><table><thead><tr><th>Dealer Code</th><th>Dealer Name</th><th>Back Order Lines</th><th>Email Status</th></tr></thead><tbody>' +
+    codes.map(code => {
+      const g=groups[code], d=DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase()===code);
+      return '<tr><td>'+emailSafe(code)+'</td><td>'+emailSafe(g.dealerName||d?.dealerName||'')+'</td><td>'+g.rows.length+'</td><td>'+(d?.email?'<span style="color:#15803d">Email saved</span>':'<span style="color:#b91c1c">Email missing</span>')+'</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+function downloadBackOrderEmailPack() {
+  const groups = getBackOrderGroups();
+  const codes = Object.keys(groups);
+  if (!codes.length) { alert('No pending / back-order lines found.'); return; }
+  const subject = document.getElementById('backOrderEmailSubject').value.trim() || 'Back Order Status Update';
+  const message = document.getElementById('backOrderEmailMessage').value.trim() || 'Please find below the latest back order status for your dealership.';
+  const emailRows = [], detailRows = [], missing = [];
+  codes.forEach(code => {
+    const g = groups[code];
+    const d = DEALER_EMAILS.find(x => String(x.dealerCode||'').toUpperCase() === code);
+    if (!d?.email) { missing.push(code); return; }
+    emailRows.push({
+      'Dealer Code':code, 'Dealer Name':g.dealerName||d.dealerName||'', 'To':d.email, 'CC':d.ccEmail||'',
+      'Subject':subject, 'Message':message, 'Back Order Lines':g.rows.length
+    });
+    g.rows.forEach(o => detailRows.push({
+      'Dealer Code':code, 'Dealer Name':g.dealerName||d.dealerName||'', 'PO / Order Number':o.orderNumber||'',
+      'Part Number':o.partNumber||'', 'Part Description':o.partDescription||'',
+      'Order Qty':o.orderedQty??'', 'Dispatched Qty':o.dispatchedQty??'', 'Pending Qty':o.pendingQty??'',
+      'Order Status':o.orderStatus||'', 'ETA':o.eta||'', 'Hold Reason':o.holdReason||'',
+      'Invoice Number':o.invoiceNumber||'', 'LR / Docket Number':o.docketLR||'', 'LR Date':o.lrDate||'',
+      'Transporter':o.transporter||''
+    }));
+  });
+  if (!emailRows.length) { alert('No matching dealer email IDs found. Please update Dealer Email Master first.'); return; }
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.json_to_sheet(emailRows);
+  ws1['!cols'] = [{wch:14},{wch:28},{wch:32},{wch:32},{wch:32},{wch:65},{wch:16}];
+  XLSX.utils.book_append_sheet(wb, ws1, 'Dealer Email List');
+  const ws2 = XLSX.utils.json_to_sheet(detailRows);
+  ws2['!cols'] = [{wch:14},{wch:28},{wch:20},{wch:18},{wch:34},{wch:12},{wch:14},{wch:12},{wch:20},{wch:16},{wch:24},{wch:20},{wch:20},{wch:14},{wch:20}];
+  XLSX.utils.book_append_sheet(wb, ws2, 'Back Order Details');
+  XLSX.writeFile(wb, 'Dealer_Back_Order_Email_Pack_' + new Date().toISOString().slice(0,10) + '.xlsx');
+  if (missing.length) alert('Email pack prepared. These dealer codes were skipped because email IDs are missing: ' + missing.join(', '));
+  else showToast('✅ Dealer-wise Back Order Email Pack downloaded.');
+}
+document.getElementById('emailMasterSearch')?.addEventListener('input', renderDealerEmailMaster);
 
 function renderRecords() {
   const el = document.getElementById('recordsTable');
